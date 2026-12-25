@@ -364,7 +364,9 @@ macro_rules! impl_traits {
         impl Cdf<$kind> for Beta {
             fn cdf(&self, x: &$kind) -> f64 {
                 let ln_beta = self.ln_beta_ab();
-                (*x as f64).inc_beta(self.alpha, self.beta, ln_beta)
+                (*x as f64)
+                    .clamp(0.0, 1.0)
+                    .inc_beta(self.alpha, self.beta, ln_beta)
             }
         }
 
@@ -572,6 +574,13 @@ mod tests {
 
         assert_eq!(f_1, beta.f(&x));
         assert_eq!(ln_f_1, beta.ln_f(&x));
+    }
+
+    #[test]
+    fn cdf_outside_support() {
+        let dist = Beta::new(2.0, 3.0).unwrap();
+        assert::close(dist.cdf(&-1.0_f64), 0.0, TOL);
+        assert::close(dist.cdf(&2.0_f64), 1.0, TOL);
     }
 
     #[test]
