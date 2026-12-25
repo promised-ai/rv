@@ -286,7 +286,7 @@ impl Entropy for Exponential {
 
 impl KlDivergence for Exponential {
     fn kl(&self, other: &Self) -> f64 {
-        self.rate.ln() - other.rate.ln() + self.rate / other.rate - 1.0
+        self.rate.ln() - other.rate.ln() + other.rate / self.rate - 1.0
     }
 }
 
@@ -400,6 +400,14 @@ mod tests {
     fn kurtosis() {
         let k = Exponential::new(1.5).unwrap().kurtosis().unwrap();
         assert::close(k, 6.0, TOL);
+    }
+
+    #[test]
+    fn kl() {
+        let e1 = Exponential::new(1.0).unwrap();
+        let e2 = Exponential::new(2.0).unwrap();
+        assert::close(e1.kl(&e2), 1.0 - std::f64::consts::LN_2, TOL);
+        assert::close(e2.kl(&e1), std::f64::consts::LN_2 - 0.5, TOL);
     }
 
     #[test]

@@ -703,7 +703,7 @@ macro_rules! bernmix_entropy {
                 let ln_f_true = self.ln_f(&true);
                 let ln_f_false = self.ln_f(&false);
 
-                ln_f_true
+                -ln_f_true
                     .exp()
                     .mul_add(ln_f_true, ln_f_false.exp() * ln_f_false)
             }
@@ -1326,6 +1326,19 @@ mod tests {
 
             let h: f64 = mm.entropy();
             assert::close(h, 1.418_938_533_204_672_7, 1E-10);
+        }
+
+        #[test]
+        fn bernoulli_mixture_entropy() {
+            use crate::dist::Bernoulli;
+
+            let mm = Mixture::uniform(vec![
+                Bernoulli::new(0.2).unwrap(),
+                Bernoulli::new(0.6).unwrap(),
+            ])
+            .unwrap();
+            let h: f64 = mm.entropy();
+            assert::close(h, Bernoulli::new(0.4).unwrap().entropy(), TOL);
         }
 
         #[test]
