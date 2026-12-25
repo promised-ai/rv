@@ -212,7 +212,7 @@ macro_rules! impl_traits {
 
         impl Cdf<$kind> for ChiSquared {
             fn cdf(&self, x: &$kind) -> f64 {
-                (f64::from(*x) / 2.0).inc_gamma(self.k / 2.0)
+                (f64::from(*x).max(0.0) / 2.0).inc_gamma(self.k / 2.0)
             }
         }
     };
@@ -288,6 +288,12 @@ mod tests {
         let x2 = ChiSquared::new(2.5).unwrap();
         assert::close(x2.ln_pdf(&1.2_f64), -1.322_581_750_079_63, TOL);
         assert::close(x2.ln_pdf(&3.4_f64), -2.162_218_281_372_589_4, TOL);
+    }
+
+    #[test]
+    fn cdf_outside_support() {
+        let dist = ChiSquared::new(2.5).unwrap();
+        assert::close(dist.cdf(&-1.0_f64), 0.0, TOL);
     }
 
     #[test]

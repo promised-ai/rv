@@ -268,7 +268,7 @@ macro_rules! impl_traits {
 
         impl Cdf<$kind> for Pareto {
             fn cdf(&self, x: &$kind) -> f64 {
-                let xk = f64::from(*x);
+                let xk = f64::from(*x).max(self.scale);
                 1.0 - (self.scale / xk).powf(self.shape)
             }
         }
@@ -447,6 +447,14 @@ mod tests {
         let generated_values: Vec<f64> =
             xs.iter().map(|x| par.ln_f(x)).collect();
         assert::close(known_values, generated_values, TOL);
+    }
+
+    #[test]
+    fn cdf_outside_support() {
+        let dist = Pareto::new(3.0, 1.5).unwrap();
+        assert::close(dist.cdf(&-1.0_f64), 0.0, TOL);
+        assert::close(dist.cdf(&0.0_f64), 0.0, TOL);
+        assert::close(dist.cdf(&1.0_f64), 0.0, TOL);
     }
 
     #[test]

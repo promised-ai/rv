@@ -395,7 +395,8 @@ macro_rules! impl_kumaraswamy {
 
         impl Cdf<$kind> for Kumaraswamy {
             fn cdf(&self, x: &$kind) -> f64 {
-                1.0 - (1.0 - (*x as f64).powf(self.a)).powf(self.b)
+                let xf = (*x as f64).clamp(0.0, 1.0);
+                1.0 - (1.0 - xf.powf(self.a)).powf(self.b)
             }
         }
 
@@ -483,6 +484,13 @@ mod tests {
     const N_TRIES: usize = 5;
 
     test_basic_impls!(f64, Kumaraswamy, Kumaraswamy::centered(1.2).unwrap());
+
+    #[test]
+    fn cdf_outside_support() {
+        let dist = Kumaraswamy::new(2.5, 1.5).unwrap();
+        assert::close(dist.cdf(&-1.0_f64), 0.0, 1E-10);
+        assert::close(dist.cdf(&2.0_f64), 1.0, 1E-10);
+    }
 
     #[test]
     fn cdf_uniform_midpoint() {

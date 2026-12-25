@@ -228,7 +228,7 @@ macro_rules! impl_traits {
 
         impl Cdf<$kind> for Exponential {
             fn cdf(&self, x: &$kind) -> f64 {
-                1.0 - (-self.rate * f64::from(*x)).exp()
+                1.0 - (-self.rate * f64::from(*x).max(0.0)).exp()
             }
         }
 
@@ -356,6 +356,12 @@ mod tests {
         assert::close(expon.ln_pdf(&1.2_f64), -1.394_534_891_891_835_7, TOL);
         assert::close(expon.ln_pdf(&0.2_f64), 0.105_465_108_108_164_4, TOL);
         assert::close(expon.ln_pdf(&4.4_f64), -6.194_534_891_891_836, TOL);
+    }
+
+    #[test]
+    fn cdf_outside_support() {
+        let dist = Exponential::new(1.5).unwrap();
+        assert::close(dist.cdf(&-1.0_f64), 0.0, TOL);
     }
 
     #[test]
