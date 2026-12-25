@@ -11,6 +11,11 @@ use std::fmt;
 pub trait DuParam: Integer + Copy {}
 impl<T> DuParam for T where T: Integer + Copy {}
 
+/// The number of values in [a, b]
+fn n_values<T: DuParam + ToPrimitive>(a: T, b: T) -> f64 {
+    b.to_f64().unwrap() - a.to_f64().unwrap() + 1.0
+}
+
 /// [Discrete uniform distribution](https://en.wikipedia.org/wiki/Discrete_uniform_distribution),
 /// U(a, b) on the interval x in [a, b]
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -129,12 +134,12 @@ where
 
 impl<X, T> HasDensity<X> for DiscreteUniform<T>
 where
-    T: DuParam + SampleUniform + Copy,
+    T: DuParam + SampleUniform + Copy + ToPrimitive,
     X: Integer + From<T>,
 {
     fn ln_f(&self, x: &X) -> f64 {
         if *x >= X::from(self.a) && *x <= X::from(self.b) {
-            0.0
+            -n_values(self.a, self.b).ln()
         } else {
             f64::NEG_INFINITY
         }
@@ -172,17 +177,16 @@ where
 impl<X, T> DiscreteDistr<X> for DiscreteUniform<T>
 where
     X: Integer + From<T>,
-    T: DuParam + SampleUniform + Into<f64>,
+    T: DuParam + SampleUniform + Into<f64> + ToPrimitive,
 {
 }
 
 impl<T> Entropy for DiscreteUniform<T>
 where
-    T: DuParam + Into<f64>,
+    T: DuParam + ToPrimitive,
 {
     fn entropy(&self) -> f64 {
-        let diff: f64 = (self.b - self.a).into();
-        diff.ln()
+        n_values(self.a, self.b).ln()
     }
 }
 
@@ -208,13 +212,11 @@ where
 
 impl<T> Variance<f64> for DiscreteUniform<T>
 where
-    T: DuParam + SampleUniform + Into<f64>,
+    T: DuParam + SampleUniform + ToPrimitive,
 {
     fn variance(&self) -> Option<f64> {
-        let v = (self.b - self.a + T::one()).into()
-            * (self.b - self.a + T::one()).into()
-            / 12.0;
-        Some(v)
+        let n = n_values(self.a, self.b);
+        Some(n.mul_add(n, -1.0) / 12.0)
     }
 }
 
@@ -244,8 +246,11 @@ where
     T: DuParam + SampleUniform + ToPrimitive,
 {
     fn invcdf(&self, p: f64) -> X {
-        let diff: f64 = (self.b - self.a).to_f64().unwrap();
-        X::from_f64(p * diff).unwrap() + X::from(self.a)
+        // The smallest x for which cdf(x) >= p
+        let n = n_values(self.a, self.b);
+        let k = (p * n).floor();
+        let k = if k / n >= p { k - 1.0 } else { k };
+        X::from_f64(k.max(0.0)).unwrap() + X::from(self.a)
     }
 }
 
@@ -255,9 +260,11 @@ impl<T: DuParam> Skewness for DiscreteUniform<T> {
     }
 }
 
-impl<T: DuParam> Kurtosis for DiscreteUniform<T> {
+impl<T: DuParam + ToPrimitive> Kurtosis for DiscreteUniform<T> {
     fn kurtosis(&self) -> Option<f64> {
-        Some(-1.2)
+        let n = n_values(self.a, self.b);
+        let n2 = n * n;
+        Some(-1.2 * (n2 + 1.0) / (n2 - 1.0))
     }
 }
 
@@ -322,20 +329,56 @@ mod tests {
     #[test]
     fn variance() {
         let v: f64 = DiscreteUniform::new(0, 10).unwrap().variance().unwrap();
-        assert::close(v, (11.0 * 11.0) / 12.0, TOL);
+        assert::close(v, 10.0, TOL);
     }
 
     #[test]
     fn entropy() {
         let h: f64 = DiscreteUniform::new(2, 4).unwrap().entropy();
-        assert::close(h, std::f64::consts::LN_2, TOL);
+        assert::close(h, 3.0_f64.ln(), TOL);
     }
 
     #[test]
     fn ln_pmf() {
         let u = DiscreteUniform::new(0, 10).unwrap();
-        assert::close(u.ln_pmf(&2_u8), 0.0, TOL);
+        assert::close(u.ln_pmf(&2_u8), -(11.0_f64.ln()), TOL);
     }
+
+    #[test]
+    fn moments_and_entropy_agree_with_pmf() {
+        let u = DiscreteUniform::new(3_u8, 9_u8).unwrap();
+        let sum = |f: &dyn Fn(f64) -> f64| -> f64 {
+            (0..=20_u8).map(|x| u.pmf(&x) * f(f64::from(x))).sum()
+        };
+        let mean: f64 = u.mean().unwrap();
+        let var: f64 = u.variance().unwrap();
+        assert::close(sum(&|_| 1.0), 1.0, TOL);
+        assert::close(sum(&|x| x), mean, TOL);
+        assert::close(sum(&|x| (x - mean).powi(2)), var, TOL);
+        assert::close(
+            sum(&|x| (x - mean).powi(4)) / (var * var) - 3.0,
+            u.kurtosis().unwrap(),
+            TOL,
+        );
+        assert::close(sum(&|_| 7.0_f64.ln()), u.entropy(), TOL);
+    }
+
+    #[test]
+    fn invcdf_is_smallest_x_with_cdf_at_least_p() {
+        let u = DiscreteUniform::new(0_u32, 9_u32).unwrap();
+        for (p, x) in [
+            (0.0, 0),
+            (0.05, 0),
+            (0.1, 0),
+            (0.11, 1),
+            (0.95, 9),
+            (1.0, 9),
+        ] {
+            let y: u32 = u.invcdf(p);
+            assert_eq!(y, x);
+        }
+    }
+
     #[test]
     fn cdf() {
         let u = DiscreteUniform::new(0_u32, 10_u32).unwrap();
