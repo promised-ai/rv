@@ -268,7 +268,7 @@ macro_rules! impl_traits {
 
         impl Cdf<$kind> for Pareto {
             fn cdf(&self, x: &$kind) -> f64 {
-                let xk = f64::from(*x).max(self.scale);
+                let xk = f64::from(*x).clamp(self.scale, f64::INFINITY);
                 1.0 - (self.scale / xk).powf(self.shape)
             }
         }
@@ -455,6 +455,7 @@ mod tests {
         assert::close(dist.cdf(&-1.0_f64), 0.0, TOL);
         assert::close(dist.cdf(&0.0_f64), 0.0, TOL);
         assert::close(dist.cdf(&1.0_f64), 0.0, TOL);
+        assert!(dist.cdf(&f64::NAN).is_nan());
     }
 
     #[test]

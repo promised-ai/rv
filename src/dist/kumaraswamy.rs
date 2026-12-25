@@ -490,6 +490,7 @@ mod tests {
         let dist = Kumaraswamy::new(2.5, 1.5).unwrap();
         assert::close(dist.cdf(&-1.0_f64), 0.0, 1E-10);
         assert::close(dist.cdf(&2.0_f64), 1.0, 1E-10);
+        assert!(dist.cdf(&f64::NAN).is_nan());
     }
 
     #[test]

@@ -212,7 +212,8 @@ macro_rules! impl_traits {
 
         impl Cdf<$kind> for ChiSquared {
             fn cdf(&self, x: &$kind) -> f64 {
-                (f64::from(*x).max(0.0) / 2.0).inc_gamma(self.k / 2.0)
+                (f64::from(*x).clamp(0.0, f64::INFINITY) / 2.0)
+                    .inc_gamma(self.k / 2.0)
             }
         }
     };

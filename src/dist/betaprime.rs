@@ -323,7 +323,7 @@ impl ContinuousDistr<f64> for BetaPrime {}
 
 impl Cdf<f64> for BetaPrime {
     fn cdf(&self, x: &f64) -> f64 {
-        let x = x.max(0.0);
+        let x = x.clamp(0.0, f64::INFINITY);
         let t = x / (1.0 + x);
         t.inc_beta(self.alpha, self.beta, self.ln_beta_ab())
     }
