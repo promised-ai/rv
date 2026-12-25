@@ -1,6 +1,8 @@
 //! Inverse Gaussian distribution over x in (0, ∞)
 use rand::Rng;
 use rand_distr::Normal;
+use special::Error as _;
+use std::f64::consts::FRAC_1_SQRT_2;
 use std::fmt;
 use std::sync::OnceLock;
 
@@ -314,14 +316,26 @@ macro_rules! impl_traits {
         impl Cdf<$kind> for InvGaussian {
             fn cdf(&self, x: &$kind) -> f64 {
                 let xf = f64::from(*x);
+                if xf <= 0.0 {
+                    return 0.0;
+                }
                 let InvGaussianParameters { mu, lambda } = self.emit_params();
-                let gauss = crate::dist::Gaussian::standard();
                 let z = (lambda / xf).sqrt();
                 let a = z * (xf / mu - 1.0);
-                let b = -z * (xf / mu + 1.0);
-                (2.0 * lambda / mu)
-                    .exp()
-                    .mul_add(gauss.cdf(&b), gauss.cdf(&a))
+                let b = z * (xf / mu + 1.0);
+                // exp(2 * lambda / mu) * P(Z > b). For large b, exp overflows and
+                // P(Z > b) underflows, so use the asymptotic series of P(Z > b)
+                // and the identity b^2 - 4 * lambda / mu = a^2.
+                let term = if b > 20.0 {
+                    let r = (b * b).recip();
+                    let series = 1.0 - r * (1.0 - 3.0 * r * (1.0 - 5.0 * r));
+                    (-0.5 * a).mul_add(a, -HALF_LN_2PI).exp() / b * series
+                } else {
+                    (2.0 * lambda / mu).exp()
+                        * 0.5
+                        * (b * FRAC_1_SQRT_2).compl_error()
+                };
+                0.5_f64.mul_add((-a * FRAC_1_SQRT_2).compl_error(), term)
             }
         }
         impl Mean<$kind> for InvGaussian {
@@ -456,6 +470,30 @@ mod tests {
             let cdf = ig.cdf(&x);
             assert::close(res, cdf, 1e-7);
         }
+    }
+
+    #[test]
+    fn cdf_large_lambda_over_mu() {
+        // Reference values from scipy.stats.invgauss
+        for (lambda, x, cdf) in [
+            (2.5, 1.0, 0.616163147188),
+            (20.0, 1.0, 0.544065268092),
+            (90.0, 0.95, 0.331868539759),
+            (110.0, 1.05, 0.712234570298),
+            (1000.0, 0.9, 0.000453406040),
+            (1000.0, 1.0, 0.506306255528),
+            (1000.0, 1.1, 0.998782451419),
+        ] {
+            let ig = InvGaussian::new(1.0, lambda).unwrap();
+            assert::close(ig.cdf(&x), cdf, 1e-10);
+        }
+    }
+
+    #[test]
+    fn cdf_is_zero_below_support() {
+        let ig = InvGaussian::new(1.1, 2.5).unwrap();
+        assert::close(ig.cdf(&0.0_f64), 0.0, 1e-12);
+        assert::close(ig.cdf(&-1.0_f64), 0.0, 1e-12);
     }
 
     #[test]
