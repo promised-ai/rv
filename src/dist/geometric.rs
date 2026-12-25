@@ -318,8 +318,7 @@ impl Kurtosis for Geometric {
 
 impl Entropy for Geometric {
     fn entropy(&self) -> f64 {
-        (-(1.0 - self.p))
-            .mul_add((1.0 - self.p).log2(), -self.p * self.p.log2())
+        (-(1.0 - self.p)).mul_add((1.0 - self.p).ln(), -self.p * self.p.ln())
             / self.p
     }
 }
@@ -352,6 +351,14 @@ mod tests {
     const X2_PVAL: f64 = 0.2;
 
     test_basic_impls!(u32, Geometric);
+
+    #[test]
+    fn entropy_agrees_with_pmf() {
+        let geom = Geometric::new(0.3).unwrap();
+        let h: f64 =
+            (0..500_u32).map(|k| -geom.pmf(&k) * geom.ln_pmf(&k)).sum();
+        assert::close(geom.entropy(), h, 1E-10);
+    }
 
     #[test]
     fn new() {

@@ -447,7 +447,7 @@ impl Entropy for Kumaraswamy {
     fn entropy(&self) -> f64 {
         // Harmonic function for reals see:
         // https://en.wikipedia.org/wiki/Harmonic_number#Harmonic_numbers_for_real_and_complex_values
-        let hb = self.b.digamma() + EULER_MASCERONI;
+        let hb = (self.b + 1.0).digamma() + EULER_MASCERONI;
         (1.0 - self.a.recip()).mul_add(hb, 1.0 - self.b.recip()) - self.ab_ln()
     }
 }
@@ -625,6 +625,19 @@ mod tests {
         let kuma_m = Kumaraswamy::centered(3.0).unwrap();
 
         assert!(kuma_u.entropy() > kuma_m.entropy());
+    }
+
+    #[test]
+    fn entropy_agrees_with_beta_special_cases() {
+        for x in [0.5, 1.0, 2.0, 3.5] {
+            let kuma = Kumaraswamy::new(x, 1.0).unwrap();
+            let beta = Beta::new(x, 1.0).unwrap();
+            assert::close(kuma.entropy(), beta.entropy(), 1E-10);
+
+            let kuma = Kumaraswamy::new(1.0, x).unwrap();
+            let beta = Beta::new(1.0, x).unwrap();
+            assert::close(kuma.entropy(), beta.entropy(), 1E-10);
+        }
     }
 
     #[test]
