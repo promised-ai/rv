@@ -50,7 +50,7 @@ jobs:
           cargo clippy --features="arraydist,experimental"
 
       - name: Install audit
-        run: cargo install cargo-audit
+        run: cargo install cargo-audit --locked
 
       - name: Run audit
         run: cargo audit -f Cargo.lock
