@@ -324,8 +324,8 @@ impl<X: Booleable> HasSuffStat<X> for Bernoulli {
 impl KlDivergence for Bernoulli {
     fn kl(&self, other: &Self) -> f64 {
         self.p.mul_add(
-            other.p.ln() - self.p.ln(),
-            self.q() * (other.q().ln() - self.q().ln()),
+            self.p.ln() - other.p.ln(),
+            self.q() * (self.q().ln() - other.q().ln()),
         )
     }
 }
@@ -685,6 +685,15 @@ mod tests {
         let b2 = Bernoulli::new(0.9).unwrap();
         assert::close(b1.entropy(), 0.325_082_973_391_448_2, TOL);
         assert::close(b2.entropy(), 0.325_082_973_391_448_2, TOL);
+    }
+
+    #[test]
+    fn kl() {
+        let b1 = Bernoulli::new(0.2).unwrap();
+        let b2 = Bernoulli::new(0.7).unwrap();
+        let kl = 0.2 * (0.2_f64 / 0.7).ln() + 0.8 * (0.8_f64 / 0.3).ln();
+        assert::close(b1.kl(&b2), kl, TOL);
+        assert::close(b1.kl(&b1), 0.0, TOL);
     }
 
     #[test]
