@@ -7,13 +7,19 @@ use num::{FromPrimitive, Integer, ToPrimitive};
 use rand::Rng;
 use rand_distr::uniform::SampleUniform;
 use std::fmt;
+use std::sync::OnceLock;
 
 pub trait DuParam: Integer + Copy {}
 impl<T> DuParam for T where T: Integer + Copy {}
 
+/// The number of values in [a, b]
+fn n_values<T: DuParam + ToPrimitive>(a: T, b: T) -> f64 {
+    b.to_f64().unwrap() - a.to_f64().unwrap() + 1.0
+}
+
 /// [Discrete uniform distribution](https://en.wikipedia.org/wiki/Discrete_uniform_distribution),
 /// U(a, b) on the interval x in [a, b]
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 #[cfg_attr(
     feature = "rkyv",
     derive(rkyv::Serialize, rkyv::Deserialize, rkyv::Archive)
@@ -23,7 +29,19 @@ impl<T> DuParam for T where T: Integer + Copy {}
 pub struct DiscreteUniform<T: DuParam> {
     a: T,
     b: T,
+    /// Cached ln(b - a + 1)
+    #[cfg_attr(feature = "serde1", serde(skip))]
+    #[cfg_attr(feature = "rkyv", rkyv(with = rkyv::with::Skip))]
+    ln_n_values: OnceLock<f64>,
 }
+
+impl<T: DuParam> PartialEq for DiscreteUniform<T> {
+    fn eq(&self, other: &Self) -> bool {
+        self.a == other.a && self.b == other.b
+    }
+}
+
+impl<T: DuParam> Eq for DiscreteUniform<T> {}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(
@@ -66,7 +84,7 @@ impl<T: DuParam> DiscreteUniform<T> {
     #[inline]
     pub fn new(a: T, b: T) -> Result<Self, DiscreteUniformError> {
         if a < b {
-            Ok(Self { a, b })
+            Ok(Self::new_unchecked(a, b))
         } else {
             Err(DiscreteUniformError::InvalidInterval)
         }
@@ -76,7 +94,11 @@ impl<T: DuParam> DiscreteUniform<T> {
     /// are valid.
     #[inline]
     pub fn new_unchecked(a: T, b: T) -> Self {
-        Self { a, b }
+        Self {
+            a,
+            b,
+            ln_n_values: OnceLock::new(),
+        }
     }
 
     /// Get lower bound parameter, a
@@ -108,6 +130,16 @@ impl<T: DuParam> DiscreteUniform<T> {
     }
 }
 
+impl<T: DuParam + ToPrimitive> DiscreteUniform<T> {
+    /// Evaluate or fetch cached ln(b - a + 1)
+    #[inline]
+    fn ln_n_values(&self) -> f64 {
+        *self
+            .ln_n_values
+            .get_or_init(|| n_values(self.a, self.b).ln())
+    }
+}
+
 impl<T> From<&DiscreteUniform<T>> for String
 where
     T: DuParam + fmt::Display,
@@ -129,12 +161,12 @@ where
 
 impl<X, T> HasDensity<X> for DiscreteUniform<T>
 where
-    T: DuParam + SampleUniform + Copy,
+    T: DuParam + SampleUniform + Copy + ToPrimitive,
     X: Integer + From<T>,
 {
     fn ln_f(&self, x: &X) -> f64 {
         if *x >= X::from(self.a) && *x <= X::from(self.b) {
-            0.0
+            -self.ln_n_values()
         } else {
             f64::NEG_INFINITY
         }
@@ -172,17 +204,16 @@ where
 impl<X, T> DiscreteDistr<X> for DiscreteUniform<T>
 where
     X: Integer + From<T>,
-    T: DuParam + SampleUniform + Into<f64>,
+    T: DuParam + SampleUniform + Into<f64> + ToPrimitive,
 {
 }
 
 impl<T> Entropy for DiscreteUniform<T>
 where
-    T: DuParam + Into<f64>,
+    T: DuParam + ToPrimitive,
 {
     fn entropy(&self) -> f64 {
-        let diff: f64 = (self.b - self.a).into();
-        diff.ln()
+        self.ln_n_values()
     }
 }
 
@@ -208,13 +239,11 @@ where
 
 impl<T> Variance<f64> for DiscreteUniform<T>
 where
-    T: DuParam + SampleUniform + Into<f64>,
+    T: DuParam + SampleUniform + ToPrimitive,
 {
     fn variance(&self) -> Option<f64> {
-        let v = (self.b - self.a + T::one()).into()
-            * (self.b - self.a + T::one()).into()
-            / 12.0;
-        Some(v)
+        let n = n_values(self.a, self.b);
+        Some(n.mul_add(n, -1.0) / 12.0)
     }
 }
 
@@ -244,8 +273,12 @@ where
     T: DuParam + SampleUniform + ToPrimitive,
 {
     fn invcdf(&self, p: f64) -> X {
-        let diff: f64 = (self.b - self.a).to_f64().unwrap();
-        X::from_f64(p * diff).unwrap() + X::from(self.a)
+        // The smallest x for which cdf(x) >= p
+        let n = n_values(self.a, self.b);
+        let k = ((p * n).ceil() - 1.0).clamp(0.0, (n - 1.0).max(0.0));
+        // p * n can round up past a whole number, which puts k one too high
+        let k = if k > 0.0 && k / n >= p { k - 1.0 } else { k };
+        X::from(self.a) + X::from_f64(k).unwrap()
     }
 }
 
@@ -255,9 +288,11 @@ impl<T: DuParam> Skewness for DiscreteUniform<T> {
     }
 }
 
-impl<T: DuParam> Kurtosis for DiscreteUniform<T> {
+impl<T: DuParam + ToPrimitive> Kurtosis for DiscreteUniform<T> {
     fn kurtosis(&self) -> Option<f64> {
-        Some(-1.2)
+        let n = n_values(self.a, self.b);
+        let n2 = n * n;
+        Some(-1.2 * (n2 + 1.0) / (n2 - 1.0))
     }
 }
 
@@ -322,20 +357,56 @@ mod tests {
     #[test]
     fn variance() {
         let v: f64 = DiscreteUniform::new(0, 10).unwrap().variance().unwrap();
-        assert::close(v, (11.0 * 11.0) / 12.0, TOL);
+        assert::close(v, 10.0, TOL);
     }
 
     #[test]
     fn entropy() {
         let h: f64 = DiscreteUniform::new(2, 4).unwrap().entropy();
-        assert::close(h, std::f64::consts::LN_2, TOL);
+        assert::close(h, 3.0_f64.ln(), TOL);
     }
 
     #[test]
     fn ln_pmf() {
         let u = DiscreteUniform::new(0, 10).unwrap();
-        assert::close(u.ln_pmf(&2_u8), 0.0, TOL);
+        assert::close(u.ln_pmf(&2_u8), -(11.0_f64.ln()), TOL);
     }
+
+    #[test]
+    fn moments_and_entropy_agree_with_pmf() {
+        let u = DiscreteUniform::new(3_u8, 9_u8).unwrap();
+        let sum = |f: &dyn Fn(f64) -> f64| -> f64 {
+            (0..=20_u8).map(|x| u.pmf(&x) * f(f64::from(x))).sum()
+        };
+        let mean: f64 = u.mean().unwrap();
+        let var: f64 = u.variance().unwrap();
+        assert::close(sum(&|_| 1.0), 1.0, TOL);
+        assert::close(sum(&|x| x), mean, TOL);
+        assert::close(sum(&|x| (x - mean).powi(2)), var, TOL);
+        assert::close(
+            sum(&|x| (x - mean).powi(4)) / (var * var) - 3.0,
+            u.kurtosis().unwrap(),
+            TOL,
+        );
+        assert::close(sum(&|_| 7.0_f64.ln()), u.entropy(), TOL);
+    }
+
+    #[test]
+    fn invcdf_is_smallest_x_with_cdf_at_least_p() {
+        let u = DiscreteUniform::new(0_u32, 9_u32).unwrap();
+        for (p, x) in [
+            (0.0, 0),
+            (0.05, 0),
+            (0.1, 0),
+            (0.11, 1),
+            (0.95, 9),
+            (1.0, 9),
+        ] {
+            let y: u32 = u.invcdf(p);
+            assert_eq!(y, x);
+        }
+    }
+
     #[test]
     fn cdf() {
         let u = DiscreteUniform::new(0_u32, 10_u32).unwrap();
@@ -355,6 +426,36 @@ mod tests {
             let y: u32 = u.invcdf(cdf);
             assert!(x == y);
         }
+    }
+
+    #[test]
+    fn invcdf_inverts_cdf_for_every_value() {
+        for b in 1..200_u32 {
+            let u = DiscreteUniform::new(0, b).unwrap();
+            for x in 0..=b {
+                let y: u32 = u.invcdf(u.cdf(&x));
+                assert_eq!(y, x, "b = {b}");
+            }
+        }
+    }
+
+    #[test]
+    fn cached_value_does_not_affect_equality() {
+        let u = DiscreteUniform::new(0_u32, 10_u32).unwrap();
+        let v = u.clone();
+        let _ = u.ln_pmf(&2_u32);
+        assert_eq!(u, v);
+    }
+
+    #[cfg(feature = "serde1")]
+    #[test]
+    fn cached_value_is_not_serialized() {
+        let u = DiscreteUniform::new(0_u32, 10_u32).unwrap();
+        let _ = u.ln_pmf(&2_u32);
+        let yaml = serde_yaml::to_string(&u).unwrap();
+        assert!(!yaml.contains("ln_n_values"), "{yaml}");
+        let v: DiscreteUniform<u32> = serde_yaml::from_str(&yaml).unwrap();
+        assert_eq!(v.ln_pmf(&2_u32), u.ln_pmf(&2_u32));
     }
 
     #[test]
