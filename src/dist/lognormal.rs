@@ -291,7 +291,7 @@ macro_rules! impl_traits {
 
         impl Cdf<$kind> for LogNormal {
             fn cdf(&self, x: &$kind) -> f64 {
-                let xk = f64::from(*x);
+                let xk = f64::from(*x).clamp(0.0, f64::INFINITY);
                 0.5_f64.mul_add(
                     ((xk.ln() - self.mu) / (SQRT_2 * self.sigma)).error(),
                     0.5,
@@ -509,6 +509,13 @@ mod tests {
     fn cdf_standard_at_one_should_be_one_half() {
         let lognorm1 = LogNormal::new(0.0, 1.0).unwrap();
         assert::close(lognorm1.cdf(&1.0_f64), 0.5, TOL);
+    }
+
+    #[test]
+    fn cdf_outside_support() {
+        let dist = LogNormal::standard();
+        assert::close(dist.cdf(&-1.0_f64), 0.0, TOL);
+        assert!(dist.cdf(&f64::NAN).is_nan());
     }
 
     #[test]

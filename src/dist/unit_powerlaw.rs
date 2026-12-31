@@ -269,7 +269,7 @@ macro_rules! impl_traits {
 
         impl Cdf<$kind> for UnitPowerLaw {
             fn cdf(&self, x: &$kind) -> f64 {
-                (*x as f64).powf(self.alpha)
+                (*x as f64).clamp(0.0, 1.0).powf(self.alpha)
             }
         }
 
@@ -429,6 +429,14 @@ mod tests {
 
         assert_eq!(f_1, powlaw.f(&x));
         assert_eq!(ln_f_1, powlaw.ln_f(&x));
+    }
+
+    #[test]
+    fn cdf_outside_support() {
+        let dist = UnitPowerLaw::new(2.0).unwrap();
+        assert::close(dist.cdf(&-1.0_f64), 0.0, TOL);
+        assert::close(dist.cdf(&2.0_f64), 1.0, TOL);
+        assert!(dist.cdf(&f64::NAN).is_nan());
     }
 
     #[test]

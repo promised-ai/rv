@@ -323,7 +323,8 @@ impl ContinuousDistr<f64> for BetaPrime {}
 
 impl Cdf<f64> for BetaPrime {
     fn cdf(&self, x: &f64) -> f64 {
-        let t = *x / (1.0 + *x);
+        let x = x.clamp(0.0, f64::INFINITY);
+        let t = x / (1.0 + x);
         t.inc_beta(self.alpha, self.beta, self.ln_beta_ab())
     }
 }
@@ -554,6 +555,12 @@ mod tests {
             let x: f64 = bp.draw(&mut rng);
             assert!(x > 0.0);
         }
+    }
+
+    #[test]
+    fn cdf_outside_support() {
+        let dist = BetaPrime::new(2.0, 3.0).unwrap();
+        assert::close(dist.cdf(&-1.0_f64), 0.0, TOL);
     }
 
     #[test]

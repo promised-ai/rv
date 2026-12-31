@@ -369,7 +369,11 @@ macro_rules! impl_traits {
 
         impl Cdf<$kind> for Gev {
             fn cdf(&self, x: &$kind) -> f64 {
-                (-t(self.loc, self.shape, self.scale, f64::from(*x))).exp()
+                let xf = f64::from(*x);
+                if 1.0 + self.shape * (xf - self.loc) / self.scale <= 0.0 {
+                    return if self.shape > 0.0 { 0.0 } else { 1.0 };
+                }
+                (-t(self.loc, self.shape, self.scale, xf)).exp()
             }
         }
 
@@ -675,6 +679,14 @@ mod tests {
         ];
 
         assert::close(known_ln_pdf, this_ln_pdf, TOL);
+    }
+
+    #[test]
+    fn cdf_outside_support() {
+        let gev = Gev::new(0.0, 1.0, 0.5).unwrap();
+        assert::close(gev.cdf(&-3.0), 0.0, TOL);
+        let gev = Gev::new(0.0, 1.0, -0.5).unwrap();
+        assert::close(gev.cdf(&3.0), 1.0, TOL);
     }
 
     #[test]
