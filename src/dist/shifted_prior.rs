@@ -180,16 +180,10 @@ where
         cache: &Self::MCache,
         x: DataOrSuffStat<f64, Shifted<Fx>>,
     ) -> f64 {
-        // For now, we'll just compute from data
-        let data: Vec<f64> = match x {
-            DataOrSuffStat::Data(xs) => {
-                xs.iter().map(|&x| x - self.shift).collect()
-            }
-            DataOrSuffStat::SuffStat(_) => vec![], // Not handling suffstat for now
-        };
-
-        self.parent
-            .ln_m_with_cache(cache, DataOrSuffStat::Data(&data))
+        extract_stat_then(self, x, |stat| {
+            self.parent
+                .ln_m_with_cache(cache, DataOrSuffStat::SuffStat(stat.parent()))
+        })
     }
 
     fn ln_pp_cache(
@@ -215,6 +209,7 @@ mod tests {
     use super::*;
     use crate::data::DataOrSuffStat;
     use crate::dist::NormalInvChiSquared;
+    use crate::traits::SuffStat;
     use rand::SeedableRng;
     use rand_xoshiro::Xoshiro256Plus;
 
@@ -246,6 +241,25 @@ mod tests {
 
         // Shift should persist through posterior computation
         assert_eq!(posterior.shift(), 2.0);
+    }
+
+    #[test]
+    fn ln_m_is_product_of_ln_pp() {
+        let prior = NormalInvChiSquared::new_unchecked(0.0, 1.0, 2.0, 1.0);
+        let shifted_prior = ShiftedPrior::new(prior, 2.0).unwrap();
+
+        let data = vec![2.0, 4.0, 6.0];
+        let mut stat = shifted_prior.empty_stat();
+        let mut ln_pp = 0.0;
+        for x in &data {
+            ln_pp += shifted_prior.ln_pp(x, DataOrSuffStat::SuffStat(&stat));
+            stat.observe(x);
+        }
+
+        let from_data = shifted_prior.ln_m(DataOrSuffStat::Data(&data));
+        let from_stat = shifted_prior.ln_m(DataOrSuffStat::SuffStat(&stat));
+        assert::close(from_data, ln_pp, 1e-12);
+        assert::close(from_stat, ln_pp, 1e-12);
     }
 
     #[test]

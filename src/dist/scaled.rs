@@ -1,8 +1,8 @@
 use crate::traits::Parameterized;
 use crate::traits::{
     Cdf, ContinuousDistr, Entropy, HasDensity, HasSuffStat, InverseCdf,
-    Kurtosis, Mean, Median, Mode, Sampleable, Scalable, Skewness, Support,
-    Variance,
+    Kurtosis, Mean, Median, Mode, Sampleable, Scalable, Skewness, SuffStat,
+    Support, Variance,
 };
 use rand::Rng;
 use std::fmt;
@@ -284,7 +284,8 @@ where
     }
 
     fn ln_f_stat(&self, stat: &Self::Stat) -> f64 {
-        self.parent.ln_f_stat(stat.parent())
+        (stat.n() as f64)
+            .mul_add(-self.logjac, self.parent.ln_f_stat(stat.parent()))
     }
 }
 
@@ -471,6 +472,18 @@ mod tests {
         let x: f64 = a.draw(&mut rng);
 
         assert_eq!(x, 3.0);
+    }
+
+    #[test]
+    fn ln_f_stat_is_sum_of_ln_f() {
+        let a = Scaled::new(Gaussian::new(2.0, 4.0).unwrap(), 3.0).unwrap();
+        let xs = [1.0, -2.5, 7.0];
+
+        let mut stat = a.empty_suffstat();
+        stat.observe_many(&xs);
+
+        let ln_f_sum: f64 = xs.iter().map(|x| a.ln_f(x)).sum();
+        assert::close(a.ln_f_stat(&stat), ln_f_sum, 1e-12);
     }
 
     test_scalable_method!(
