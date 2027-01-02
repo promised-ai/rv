@@ -3,7 +3,7 @@ use crate::data::{DataOrSuffStat, ScaledSuffStat};
 use crate::dist::Scaled;
 use crate::traits::{
     ConjugatePrior, HasDensity, HasSuffStat, Parameterized, Sampleable,
-    Scalable,
+    Scalable, SuffStat,
 };
 use rand::Rng;
 use std::fmt;
@@ -197,16 +197,13 @@ where
         cache: &Self::MCache,
         x: DataOrSuffStat<f64, Scaled<Fx>>,
     ) -> f64 {
-        // For now, we'll just compute from data
-        let data: Vec<f64> = match x {
-            DataOrSuffStat::Data(xs) => {
-                xs.iter().map(|&x| x * self.rate).collect()
-            }
-            DataOrSuffStat::SuffStat(_) => vec![], // XXX: Not handling suffstat for now
-        };
-
-        self.parent
-            .ln_m_with_cache(cache, DataOrSuffStat::Data(&data))
+        extract_stat_then(self, x, |stat| {
+            let ln_m = self.parent.ln_m_with_cache(
+                cache,
+                DataOrSuffStat::SuffStat(stat.parent()),
+            );
+            (stat.n() as f64).mul_add(-self.logjac, ln_m)
+        })
     }
 
     fn ln_pp_cache(&self, x: DataOrSuffStat<f64, Scaled<Fx>>) -> Self::PpCache {
@@ -261,6 +258,25 @@ mod tests {
 
         // Scale should persist through posterior computation
         assert_eq!(posterior.scale(), 2.0);
+    }
+
+    #[test]
+    fn ln_m_is_product_of_ln_pp() {
+        let prior = NormalInvChiSquared::new_unchecked(0.0, 1.0, 2.0, 1.0);
+        let scaled_prior = ScaledPrior::new(prior, 2.0).unwrap();
+
+        let data = vec![2.0, 4.0, 6.0];
+        let mut stat = scaled_prior.empty_stat();
+        let mut ln_pp = 0.0;
+        for x in &data {
+            ln_pp += scaled_prior.ln_pp(x, DataOrSuffStat::SuffStat(&stat));
+            stat.observe(x);
+        }
+
+        let from_data = scaled_prior.ln_m(DataOrSuffStat::Data(&data));
+        let from_stat = scaled_prior.ln_m(DataOrSuffStat::SuffStat(&stat));
+        assert::close(from_data, ln_pp, 1e-12);
+        assert::close(from_stat, ln_pp, 1e-12);
     }
 
     #[test]

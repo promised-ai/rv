@@ -8,6 +8,10 @@
 - `Skellam::kurtosis` now returns the excess (Fisher) kurtosis
   `1 / (mu_1 + mu_2)` rather than the full kurtosis `3 + 1 / (mu_1 + mu_2)`,
   matching the excess-kurtosis convention used by every other distribution.
+- `Scaled::ln_f_stat` and `ScaledPrior::ln_m` now include the log Jacobian of
+  the scale for each observation, as `ln_f` and `ln_pp` already did.
+- `ScaledPrior::ln_m` and `ShiftedPrior::ln_m` no longer ignore the data when
+  given a sufficient statistic.
 
 ## [0.20.2] - 2026-11-12
 
